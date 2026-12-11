@@ -199,7 +199,13 @@ export const generateAttendancePDFReport = async (
     const stPresent = stLogs.filter((l) => l.attendance === 'present').length;
     const stAbsent = stLogs.filter((l) => l.attendance === 'absent').length;
     const stLate = stLogs.filter((l) => l.attendance === 'late').length;
-    const stViolations = stLogs.filter((l) => l.uniform === false).length;
+    const stViolations = stLogs.filter(
+      (l) =>
+        l.uniform === false &&
+        l.attendance !== 'absent' &&
+        l.attendance !== 'excused' &&
+        l.attendance !== 'activity'
+    ).length;
 
     presentCount += stPresent;
     absentCount += stAbsent;
@@ -684,7 +690,13 @@ export const generateStudentIndividualPDFReport = async (
   const presentCount = stLogs.filter((l) => l.attendance === 'present').length;
   const absentCount = stLogs.filter((l) => l.attendance === 'absent').length;
   const lateCount = stLogs.filter((l) => l.attendance === 'late').length;
-  const uniformViolationsLogs = stLogs.filter((l) => l.uniform === false);
+  const uniformViolationsLogs = stLogs.filter(
+    (l) =>
+      l.uniform === false &&
+      l.attendance !== 'absent' &&
+      l.attendance !== 'excused' &&
+      l.attendance !== 'activity'
+  );
   const uniformViolations = uniformViolationsLogs.length;
   const absentLogsList = stLogs.filter((l) => l.attendance === 'absent');
   const attendanceRate = Math.round((presentCount / totalDays) * 100);
@@ -804,7 +816,7 @@ export const generateStudentIndividualPDFReport = async (
     }
 
     let uniBadge = '<span style="color: #71717a;">-</span>';
-    if (!isAbsent) {
+    if (!isAbsent && !isExcused && log.attendance !== 'activity') {
       if (log.uniform === false) {
         uniBadge = '<span style="background: #f3e8ff; color: #7e22ce; padding: 2px 6px; border-radius: 4px; font-weight: 800; font-size: 9px; border: 1px solid #d8b4fe;">❌ بدون زي</span>';
       } else if (log.uniform === true) {
@@ -1060,7 +1072,13 @@ export const generateStudentAttendanceAndUniformPDFReport = async (
   const excusedLogsList = stLogs.filter((l) => l.attendance === 'excused');
   const excusedCount = excusedLogsList.length;
 
-  const uniformViolationsLogs = stLogs.filter((l) => l.uniform === false);
+  const uniformViolationsLogs = stLogs.filter(
+    (l) =>
+      l.uniform === false &&
+      l.attendance !== 'absent' &&
+      l.attendance !== 'excused' &&
+      l.attendance !== 'activity'
+  );
   const uniformViolationsCount = uniformViolationsLogs.length;
 
   const uniformAdherenceCount = stLogs.filter((l) => l.attendance === 'present' && l.uniform === true).length;
@@ -1118,7 +1136,7 @@ export const generateStudentAttendanceAndUniformPDFReport = async (
         }
 
         let uniText = '<span style="color: #9ca3af;">-</span>';
-        if (!isAbsent) {
+        if (!isAbsent && !isExcused && log.attendance !== 'activity') {
           if (log.uniform === false) {
             uniText = '<span style="background: #f3e8ff; color: #7e22ce; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 10px; border: 1px solid #d8b4fe;">❌ بدون زي</span>';
           } else if (log.uniform === true) {

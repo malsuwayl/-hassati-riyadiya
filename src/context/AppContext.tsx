@@ -133,6 +133,8 @@ interface AppContextType {
     note: string
   ) => void;
   toggleStudentUniform: (studentId: string, classId: string, date: string) => void;
+  setStudentUniform: (studentId: string, classId: string, date: string, hasUniform: boolean) => void;
+  markAllUniform: (classId: string, date: string, hasUniform: boolean) => void;
   markAllPresent: (classId: string, date: string) => void;
   clearAttendance: (classId: string, date: string) => void;
   getStudentRecordForDate: (studentId: string, date: string) => DailyLogRecord | undefined;
@@ -963,8 +965,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             studentId,
             classId,
             date,
-            attendance: 'present',
-            uniform: isUniformItem ? false : true,
+            attendance: null,
+            uniform: isUniformItem ? false : undefined,
             customChecks: isUniformItem ? {} : { [itemId]: true },
             updatedAt: new Date().toISOString(),
           },
@@ -982,15 +984,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ) => {
     setDailyLogs((prev) => {
       const idx = prev.findIndex((l) => l.studentId === studentId && l.date === date);
-      const isPresent = attendance === 'present';
-      const defaultUniform = uniform !== undefined ? uniform : isPresent ? true : false;
 
       if (idx >= 0) {
         const copy = [...prev];
         copy[idx] = {
           ...copy[idx],
           attendance,
-          uniform: isPresent ? (uniform !== undefined ? uniform : copy[idx].uniform ?? true) : false,
+          uniform: uniform !== undefined ? uniform : copy[idx].uniform,
           updatedAt: new Date().toISOString(),
         };
         return copy;
@@ -1001,7 +1001,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           classId,
           date,
           attendance,
-          uniform: defaultUniform,
+          ...(uniform !== undefined ? { uniform } : {}),
           updatedAt: new Date().toISOString(),
         };
         return [...prev, newRecord];
@@ -1014,16 +1014,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const idx = prev.findIndex((l) => l.studentId === studentId && l.date === date);
       if (idx >= 0) {
         const copy = [...prev];
-        if (copy[idx].attendance === 'present') {
-          copy[idx] = {
-            ...copy[idx],
-            uniform: !copy[idx].uniform,
-            updatedAt: new Date().toISOString(),
-          };
-        }
+        const currentUniform = copy[idx].uniform !== false;
+        copy[idx] = {
+          ...copy[idx],
+          uniform: !currentUniform,
+          updatedAt: new Date().toISOString(),
+        };
         return copy;
       } else {
-        // If no record exists, make present with uniform true
         return [
           ...prev,
           {
@@ -1031,8 +1029,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             studentId,
             classId,
             date,
-            attendance: 'present',
-            uniform: true,
+            attendance: null,
+            uniform: false,
             updatedAt: new Date().toISOString(),
           },
         ];
@@ -1040,17 +1038,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const setStudentUniform = (
+    studentId: string,
+    classId: string,
+    date: string,
+    hasUniform: boolean
+  ) => {
+    setDailyLogs((prev) => {
+      const idx = prev.findIndex((l) => l.studentId === studentId && l.date === date);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = {
+          ...copy[idx],
+          uniform: hasUniform,
+          customChecks: { ...(copy[idx].customChecks || {}), uniform: hasUniform },
+          updatedAt: new Date().toISOString(),
+        };
+        return copy;
+      } else {
+        return [
+          ...prev,
+          {
+            id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+            studentId,
+            classId,
+            date,
+            attendance: null,
+            uniform: hasUniform,
+            customChecks: { uniform: hasUniform },
+            updatedAt: new Date().toISOString(),
+          },
+        ];
+      }
+    });
+  };
+
+  const markAllUniform = (classId: string, date: string, hasUniform: boolean) => {
+    const classStudents = students.filter((s) => s.classId === classId);
+    setDailyLogs((prev) => {
+      const copy = [...prev];
+      classStudents.forEach((st) => {
+        const idx = copy.findIndex((l) => l.studentId === st.id && l.date === date);
+        if (idx >= 0) {
+          const att = copy[idx].attendance;
+          // Do not overwrite uniform for students explicitly marked absent/excused/activity
+          if (att === 'absent' || att === 'excused' || att === 'activity') {
+            return;
+          }
+          copy[idx] = {
+            ...copy[idx],
+            uniform: hasUniform,
+            customChecks: { ...(copy[idx].customChecks || {}), uniform: hasUniform },
+            updatedAt: new Date().toISOString(),
+          };
+        } else {
+          copy.push({
+            id: `log-${Date.now()}-${st.id}`,
+            studentId: st.id,
+            classId,
+            date,
+            attendance: null,
+            uniform: hasUniform,
+            customChecks: { uniform: hasUniform },
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      });
+      return copy;
+    });
+    showToast(
+      hasUniform
+        ? '✓ تم تسجيل جميع الطلاب بالزي الرياضي'
+        : 'تم تسجيل عدم التزام الفصل بالزي الرياضي',
+      hasUniform ? 'success' : 'info'
+    );
+  };
+
   const markAllPresent = (classId: string, date: string) => {
     const classStudents = students.filter((s) => s.classId === classId);
     setDailyLogs((prev) => {
-      let copy = [...prev];
+      const copy = [...prev];
       classStudents.forEach((st) => {
         const idx = copy.findIndex((l) => l.studentId === st.id && l.date === date);
         if (idx >= 0) {
           copy[idx] = {
             ...copy[idx],
             attendance: 'present',
-            uniform: copy[idx].uniform ?? true,
             updatedAt: new Date().toISOString(),
           };
         } else {
@@ -1060,14 +1133,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             classId,
             date,
             attendance: 'present',
-            uniform: true,
             updatedAt: new Date().toISOString(),
           });
         }
       });
       return copy;
     });
-    showToast('تم تحضير جميع الطلاب حاضر مع الزي 🟢', 'success');
+    showToast('✓ تم تسجيل جميع طلاب الفصل حاضرين', 'success');
   };
 
   const clearAttendance = (classId: string, date: string) => {
@@ -1402,6 +1474,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setStudentAttendance,
         setStudentDailyLogNote,
         toggleStudentUniform,
+        setStudentUniform,
+        markAllUniform,
         markAllPresent,
         clearAttendance,
         getStudentRecordForDate,

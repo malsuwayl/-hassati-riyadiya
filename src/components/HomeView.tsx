@@ -280,10 +280,10 @@ export const HomeView: React.FC = () => {
           </div>
           <div>
             <h4 className="text-xs sm:text-sm font-black text-slate-900 group-hover:text-emerald-900">
-              التحضير والغياب
+              الحضور واللباس
             </h4>
             <p className="text-[11px] font-medium text-slate-500 mt-0.5">
-              تحضير سريع وكشف الزي
+              رصد الغياب ومتابعة الزي الرياضي
             </p>
           </div>
         </button>

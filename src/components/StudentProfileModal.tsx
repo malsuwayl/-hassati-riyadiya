@@ -97,12 +97,25 @@ export const StudentProfileModal: React.FC = () => {
   const presentLogs = studentLogs.filter((l) => l.attendance === 'present').length;
   const absentLogs = studentLogs.filter((l) => l.attendance === 'absent').length;
   const lateLogs = studentLogs.filter((l) => l.attendance === 'late').length;
-  const uniformViolations = studentLogs.filter((l) => l.uniform === false).length;
+  const uniformViolations = studentLogs.filter(
+    (l) =>
+      l.uniform === false &&
+      l.attendance !== 'absent' &&
+      l.attendance !== 'excused' &&
+      l.attendance !== 'activity'
+  ).length;
 
   // Filtered attendance logs for list view
   const displayedAttendanceLogs = studentLogs.filter((log) => {
     if (attendanceFilter === 'absent') return log.attendance === 'absent';
-    if (attendanceFilter === 'no_uniform') return log.uniform === false;
+    if (attendanceFilter === 'no_uniform') {
+      return (
+        log.uniform === false &&
+        log.attendance !== 'absent' &&
+        log.attendance !== 'excused' &&
+        log.attendance !== 'activity'
+      );
+    }
     if (attendanceFilter === 'late') return log.attendance === 'late';
     return true;
   });
@@ -473,7 +486,9 @@ export const StudentProfileModal: React.FC = () => {
                       const isAbsent = log.attendance === 'absent';
                       const isLate = log.attendance === 'late';
                       const isExcused = log.attendance === 'excused';
-                      const isNoUniform = log.uniform === false;
+                      const isActivity = log.attendance === 'activity';
+                      const isNotPresentInClass = isAbsent || isExcused || isActivity;
+                      const isNoUniform = log.uniform === false && !isNotPresentInClass;
 
                       return (
                         <div
@@ -523,8 +538,10 @@ export const StudentProfileModal: React.FC = () => {
                           <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold pt-0.5 border-t border-zinc-100">
                             {/* Uniform Badge */}
                             <div className="flex items-center gap-1">
-                              {isAbsent ? (
-                                <span className="text-zinc-400 text-[10px]">غائب (لم يحضر)</span>
+                              {isNotPresentInClass ? (
+                                <span className="text-zinc-400 text-[10px]">
+                                  {isAbsent ? 'غائب (لم يحضر)' : isExcused ? 'غائب بعذر' : 'في نشاط'}
+                                </span>
                               ) : isNoUniform ? (
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-purple-100 text-purple-900 border border-purple-300 flex items-center gap-1">
                                   <Shirt className="w-3 h-3 text-purple-700" />
