@@ -17,7 +17,8 @@ import {
   ChevronLeft,
   Bell,
 } from 'lucide-react';
-import { triggerFullPeriodAlert } from '../utils/notificationSound';
+import { triggerFullPeriodAlert, unlockAudioAndSpeech } from '../utils/notificationSound';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export const Header: React.FC = () => {
   const { settings, selectedDate, activeTab, setActiveTab, user, setIsAuthModalOpen, triggerHaptic } = useApp();
@@ -89,12 +90,16 @@ export const Header: React.FC = () => {
             {formattedDate}
           </span>
 
+          {/* PWA Install / Standalone Open Button */}
+          <PWAInstallButton variant="compact" />
+
           {/* Bell Quick Alert */}
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               triggerHaptic(40);
-              triggerFullPeriodAlert(
+              await unlockAudioAndSpeech();
+              await triggerFullPeriodAlert(
                 '🔔 جرس الحصة الدراسي',
                 'تنبيه جرس الحصة الدراسي',
                 'start',
@@ -106,7 +111,7 @@ export const Header: React.FC = () => {
               );
             }}
             className="w-9 h-9 bg-slate-100 hover:bg-slate-200/80 text-slate-700 rounded-xl border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95"
-            title="قرع جرس الحصة"
+            title="قرع جرس الحصة وتفعيل الصوت"
           >
             <Bell className="w-4 h-4 text-indigo-600" />
           </button>

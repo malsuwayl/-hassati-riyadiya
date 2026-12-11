@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { exportAppStateToJSON, importAppStateFromJSON, exportToExcel } from '../utils/fileImportExport';
 import {
@@ -31,13 +31,16 @@ import {
   Volume2,
   Clock,
   Smartphone,
-  Check,
-  Laptop,
   Sparkles,
+  AlertTriangle,
+  CheckCircle2,
+  CalendarPlus,
+  Type,
 } from 'lucide-react';
 import { ImportStudentsModal } from './ImportStudentsModal';
 import { ImportTimetableModal } from './ImportTimetableModal';
 import { ScheduleManagerModal } from './ScheduleManagerModal';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   DEFAULT_PERIOD_TIMES,
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -46,7 +49,12 @@ import { PeriodTimeConfig, NotificationSettings } from '../types';
 import {
   triggerFullPeriodAlert,
   requestBrowserNotificationPermission,
+  unlockAudioAndSpeech,
+  getNotificationEnvironmentStatus,
+  subscribeAudioStatus,
+  NotificationEnvStatus,
 } from '../utils/notificationSound';
+import { exportTimetableToICS } from '../utils/calendarExport';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -85,6 +93,40 @@ export const SettingsView: React.FC = () => {
     'attendance' | 'grades' | 'measurements' | 'incentives' | 'comprehensive' | 'student_individual' | 'student_attendance_uniform' | 'statistics'
   >('attendance');
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [fontScale, setFontScale] = useState<'normal' | 'large' | 'xlarge'>(() => {
+    try {
+      const saved = localStorage.getItem('pe_font_size');
+      if (saved === 'normal' || saved === 'large' || saved === 'xlarge') return saved;
+    } catch {
+      // ignore
+    }
+    return 'large';
+  });
+  const [envStatus, setEnvStatus] = useState<NotificationEnvStatus>(() =>
+    getNotificationEnvironmentStatus()
+  );
+
+  useEffect(() => {
+    const refreshStatus = () => setEnvStatus(getNotificationEnvironmentStatus());
+    refreshStatus();
+    const unsubAudio = subscribeAudioStatus(() => refreshStatus());
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      unsubAudio();
+      window.removeEventListener('focus', refreshStatus);
+    };
+  }, []);
+
+  const handleChangeFontScale = (scale: 'normal' | 'large' | 'xlarge') => {
+    setFontScale(scale);
+    document.documentElement.dataset.fontSize = scale;
+    try {
+      localStorage.setItem('pe_font_size', scale);
+    } catch {
+      // ignore
+    }
+    showToast('تم تحديث حجم ووضوح الخط بنجاح', 'success');
+  };
 
   const daysArabic = [
     { index: 0, name: 'الأحد' },
@@ -118,8 +160,9 @@ export const SettingsView: React.FC = () => {
     updateSettings({ notifications: newNotif });
   };
 
-  const handleTestBell = () => {
-    triggerFullPeriodAlert(
+  const handleTestBell = async () => {
+    await unlockAudioAndSpeech();
+    const res = await triggerFullPeriodAlert(
       '🔔 تجربة جرس الحصة والمنادي الآلي',
       `تنبيه تجريبي: حان الآن موعد حصة ${classes[0]?.name || 'الأول ثانوي - 1'}!`,
       'start',
@@ -129,16 +172,42 @@ export const SettingsView: React.FC = () => {
         enableBrowser: notifSettings.enableBrowserNotifications,
       }
     );
-    showToast('تم انطلاق نغمة الجرس والمنادي الآلي التجريبي 🔔', 'success');
+    setEnvStatus(getNotificationEnvironmentStatus());
+    if (res.soundPlayed || res.browserNotified) {
+      showToast('تم تشغيل نغمة الجرس وتفعيل الصوت بنجاح 🔔', 'success');
+    } else {
+      showToast('تم إظهار التنبيه التجريبي. تأكد من رفع صوت الجهاز وعدم تفعيل الصامت.', 'info');
+    }
   };
 
   const handleRequestBrowserPermission = async () => {
+    await unlockAudioAndSpeech();
     const perm = await requestBrowserNotificationPermission();
+    setEnvStatus(getNotificationEnvironmentStatus());
     if (perm === 'granted') {
-      showToast('تم تفعيل إشعارات المتصفح والجهاز بنجاح! 📱', 'success');
+      showToast('تم تفعيل إشعارات الجهاز بنجاح! 📱', 'success');
       handleUpdateNotifSettings({ enableBrowserNotifications: true });
+    } else if (perm === 'iframe-blocked') {
+      showToast('المتصفح يمنع الإشعارات داخل نافذة المعاينة؛ افتح التطبيق في متصفح مستقل أو ثبّته.', 'warning');
+    } else if (perm === 'unsupported') {
+      showToast('على الآيفون: ثبّت التطبيق أولاً على الشاشة الرئيسية لتفعيل الإشعارات.', 'warning');
     } else {
-      showToast('لم يتم منح الإذن لإشعارات المتصفح، يرجى تفعيلها من إعدادات المتصفح', 'warning');
+      showToast('لم يتم منح إذن الإشعارات، يمكنك تفعيلها من إعدادات المتصفح أو استخدام تنبيهات التقويم (.ics).', 'warning');
+    }
+  };
+
+  const handleExportICS = () => {
+    const exportedCount = exportTimetableToICS(
+      timetable,
+      classes,
+      periodTimesList,
+      notifSettings.preClassMinutes || 5,
+      settings.schoolName || 'حصتي الرياضية'
+    );
+    if (exportedCount === 0) {
+      showToast('يرجى إضافة حصص إلى الجدول الأسبوعي أولاً لتصدير التنبيهات.', 'warning');
+    } else {
+      showToast(`تم تصدير منبهات ${exportedCount} حصة لتقويم الجوال بنجاح 📅`, 'success');
     }
   };
 
@@ -415,6 +484,35 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
+        <div className="pt-2 border-t border-zinc-100 space-y-2">
+          <label className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
+            <Type className="w-4 h-4 text-emerald-600" />
+            <span>حجم ووضوح الخط في التطبيق</span>
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'normal', label: 'متوسط' },
+                { id: 'large', label: 'كبير (واضح)' },
+                { id: 'xlarge', label: 'كبير جداً' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleChangeFontScale(opt.id)}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  fontScale === opt.id
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <button
           type="submit"
           className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-black shadow-xs cursor-pointer flex items-center gap-1.5"
@@ -479,69 +577,66 @@ export const SettingsView: React.FC = () => {
             <Bell className="w-4 h-4 text-indigo-600" />
             <span>إعدادات تنبيهات وجرس الحصص الدراسية</span>
           </h2>
-          <span className="bg-indigo-50 text-indigo-700 text-[10px] font-bold px-2.5 py-1 rounded-full border border-indigo-200/80">
-            تنبيهات تلقائية 🔔
-          </span>
         </div>
 
-        {/* How Notifications Reach the Teacher Explanatory Card */}
-        <div className="bg-gradient-to-br from-indigo-50 via-slate-50 to-emerald-50/50 p-4 rounded-2xl border border-indigo-100 space-y-3">
-          <h3 className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
-            <Smartphone className="w-4 h-4 text-indigo-600" />
-            <span>كيف تصلك التنبيهات وإشعارات الحصص؟</span>
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] text-slate-700 font-bold">
-            <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 flex items-start gap-2 shadow-2xs">
-              <span className="text-base leading-none">📱</span>
-              <div>
-                <strong className="text-slate-900 block font-black">إشعارات المتصفح والجهاز:</strong>
-                تصلك تنبيهات سريعة ومبوبة على جهازك حتى لو كنت تتصفح منصة أخرى!
-              </div>
-            </div>
-
-            <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 flex items-start gap-2 shadow-2xs">
-              <span className="text-base leading-none">🔔</span>
-              <div>
-                <strong className="text-slate-900 block font-black">جرس المدرسة المباشر:</strong>
-                نغمات جرس مدرسة واضحة تنطلق تلقائياً عند بداية ونهاية الحصة.
-              </div>
-            </div>
-
-            <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 flex items-start gap-2 shadow-2xs">
-              <span className="text-base leading-none">📢</span>
-              <div>
-                <strong className="text-slate-900 block font-black">المنادي الناطق باللغة العربية:</strong>
-                ينادي التطبيق باسم الفصل الحاضر (مثال: "حان الآن موعد حصة الأول ثانوي").
-              </div>
-            </div>
-
-            <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 flex items-start gap-2 shadow-2xs">
-              <span className="text-base leading-none">⏱️</span>
-              <div>
-                <strong className="text-slate-900 block font-black">التنبيه المسبق قبل الحصة:</strong>
-                ينبهك التطبيق قبل الحصة بـ 5 دقائق لتجهز نفسك للتوجه للفصل!
-              </div>
+        {/* Live Environment Diagnostic & Reliable Solutions */}
+        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/90 space-y-3.5">
+          <div className="flex items-start gap-2.5">
+            {envStatus.canBrowserNotify && envStatus.audioState === 'running' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-1 text-xs text-slate-700 font-medium leading-relaxed">
+              <p className="font-bold text-slate-900">
+                {envStatus.isIframe
+                  ? 'التطبيق مفتوح حالياً داخل إطار متصفح (معاينة)، لذلك تمنع المتصفحات إشعارات النظام التلقائية.'
+                  : envStatus.isIOS && !envStatus.isStandalone
+                  ? 'على متصفح الآيفون، يلزم تثبيت التطبيق على الشاشة الرئيسية لتفعيل إشعارات الجهاز.'
+                  : envStatus.permission === 'denied'
+                  ? 'إذن الإشعارات مرفوض في إعدادات المتصفح حالياً، لكن التنبيه الصوتي واللافتة الداخلية سيعملان.'
+                  : envStatus.canBrowserNotify
+                  ? 'إشعارات المتصفح مفعّلة وجاهزة لإرسال التنبيهات.'
+                  : 'تحتاج التنبيهات إلى تفعيل إذن الإشعارات والصوت بضغطة زر واحدة.'}
+              </p>
+              <p className="text-slate-600">
+                تظهر التنبيهات الآن تلقائياً كـ <strong>لافتة واضحة داخل التطبيق + جرس صوتي</strong> حتى عند تبديل التبويبات، ولضمان الرنين حتى والموبايل مغلق يمكنك تصدير الجدول لتقويم الجوال.
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <button
               type="button"
               onClick={handleTestBell}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
             >
-              <Volume2 className="w-4 h-4" />
-              <span>تجربة نغمة الجرس والمنادي الآلي الآن 🔔</span>
+              <Volume2 className="w-4 h-4 shrink-0" />
+              <span>تفعيل الصوت وتجربة الجرس 🔔</span>
             </button>
 
             <button
               type="button"
               onClick={handleRequestBrowserPermission}
-              className="bg-white hover:bg-indigo-50 text-indigo-900 border border-indigo-200 px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
+              className="bg-white hover:bg-indigo-50 text-indigo-900 border border-indigo-200 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-2xs cursor-pointer transition-colors"
             >
-              <Smartphone className="w-4 h-4 text-indigo-600" />
-              <span>تفعيل إشعارات المتصفح والنظام (Push Notifications)</span>
+              <Smartphone className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>
+                {envStatus.permission === 'granted'
+                  ? 'إشعارات المتصفح مفعّلة ✓'
+                  : 'تفعيل إشعارات المتصفح'}
+              </span>
+            </button>
+
+            <PWAInstallButton variant="card" />
+
+            <button
+              type="button"
+              onClick={handleExportICS}
+              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-2xs cursor-pointer transition-colors"
+            >
+              <CalendarPlus className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>تصدير منبهات الجدول لتقويم الجوال (.ics)</span>
             </button>
           </div>
         </div>
