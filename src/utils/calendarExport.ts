@@ -42,6 +42,55 @@ function escapeICSText(value: string): string {
     .replace(/\n/g, '\\n');
 }
 
+export interface CompactCalendarEvent {
+  d: number; // dayOfWeek 0..6
+  p: number; // periodNumber
+  c: string; // className
+  s: string; // startTime HH:MM
+  e: string; // endTime HH:MM
+}
+
+export function buildCompactCalendarPayload(
+  timetable: TimetableEntry[],
+  classes: ClassItem[],
+  periodTimes: PeriodTimeConfig[],
+  preClassMinutes: number = 5,
+  schoolName: string = 'حصتي الرياضية'
+): { count: number; encoded: string } {
+  const validEntries = timetable.filter((t) => t.classId && t.classId.trim() !== '');
+  const events: CompactCalendarEvent[] = [];
+
+  validEntries.forEach((entry) => {
+    const pConfig = periodTimes.find((p) => p.periodNumber === entry.periodNumber);
+    if (!pConfig?.startTime || !pConfig?.endTime) return;
+    const cls = classes.find((c) => c.id === entry.classId);
+    events.push({
+      d: entry.dayOfWeek,
+      p: entry.periodNumber,
+      c: cls ? cls.name : entry.classId,
+      s: pConfig.startTime,
+      e: pConfig.endTime,
+    });
+  });
+
+  if (events.length === 0) return { count: 0, encoded: '' };
+
+  const json = JSON.stringify({
+    n: schoolName,
+    pre: Math.max(1, preClassMinutes || 5),
+    ev: events,
+  });
+
+  // UTF-8 safe base64url encoding
+  const utf8Bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < utf8Bytes.length; i++) {
+    bin += String.fromCharCode(utf8Bytes[i]);
+  }
+  const base64url = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return { count: events.length, encoded: base64url };
+}
+
 export function exportTimetableToICS(
   timetable: TimetableEntry[],
   classes: ClassItem[],
@@ -51,6 +100,26 @@ export function exportTimetableToICS(
 ): number {
   const validEntries = timetable.filter((t) => t.classId && t.classId.trim() !== '');
   if (validEntries.length === 0) return 0;
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent.toLowerCase() : '';
+  const isIOS =
+    /iphone|ipad|ipod/.test(ua) ||
+    (typeof document !== 'undefined' && ua.includes('mac') && 'ontouchend' in document);
+
+  // On iOS Safari / Home Screen PWA, navigating directly to an inline text/calendar endpoint
+  // opens Apple Calendar's native "Add All Events" sheet instead of saving to the Files app.
+  if (isIOS) {
+    const { count, encoded } = buildCompactCalendarPayload(
+      timetable,
+      classes,
+      periodTimes,
+      preClassMinutes,
+      schoolName
+    );
+    if (count === 0) return 0;
+    window.location.assign(`/api/calendar.ics?d=${encodeURIComponent(encoded)}`);
+    return count;
+  }
 
   const nowStamp = formatUTCStamp(new Date());
   const safePreMins = Math.max(1, preClassMinutes || 5);
@@ -89,13 +158,11 @@ export function exportTimetableToICS(
     lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${dayCode}`);
     lines.push(`SUMMARY:${escapeICSText(summary)}`);
     lines.push(`DESCRIPTION:${escapeICSText(description)}`);
-    // Pre-class alarm
     lines.push('BEGIN:VALARM');
     lines.push('ACTION:DISPLAY');
     lines.push(`DESCRIPTION:${escapeICSText(`تستعد لحصة ${className} بعد ${safePreMins} دقائق`)}`);
     lines.push(`TRIGGER:-PT${safePreMins}M`);
     lines.push('END:VALARM');
-    // Start-of-period alarm
     lines.push('BEGIN:VALARM');
     lines.push('ACTION:DISPLAY');
     lines.push(`DESCRIPTION:${escapeICSText(`حان الآن موعد حصة ${className}`)}`);

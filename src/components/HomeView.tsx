@@ -23,6 +23,7 @@ import {
 import { triggerFullPeriodAlert } from '../utils/notificationSound';
 import { ImportTimetableModal } from './ImportTimetableModal';
 import { ScheduleManagerModal } from './ScheduleManagerModal';
+import { IPhoneAlertSetupCard } from './IPhoneAlertSetupCard';
 
 const DAYS_OF_WEEK = [
   { index: 0, name: 'الأحد', shortName: 'أحد' },
@@ -171,6 +172,8 @@ export const HomeView: React.FC = () => {
 
   return (
     <div className="space-y-4 font-sans pb-6">
+      <IPhoneAlertSetupCard compact />
+
       {/* 1. Welcome & Instant Ongoing Class Hero Card */}
       <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs space-y-4">
         {/* Top Greeting & Date Strip */}

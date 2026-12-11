@@ -16,12 +16,15 @@ import {
   X,
   ChevronLeft,
   Bell,
+  Type,
 } from 'lucide-react';
 import { triggerFullPeriodAlert, unlockAudioAndSpeech } from '../utils/notificationSound';
 import { PWAInstallButton } from './PWAInstallButton';
+import { FontControlPanel } from './FontControlPanel';
 
 export const Header: React.FC = () => {
   const { settings, selectedDate, activeTab, setActiveTab, user, setIsAuthModalOpen, triggerHaptic } = useApp();
+  const [isFontModalOpen, setIsFontModalOpen] = useState(false);
 
   const formattedDate = new Date(selectedDate).toLocaleDateString('ar-SA', {
     weekday: 'short',
@@ -40,6 +43,7 @@ export const Header: React.FC = () => {
   ];
 
   return (
+    <>
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 pt-safe pb-3 font-sans shadow-2xs">
       <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
         {/* Brand / School Info */}
@@ -89,6 +93,19 @@ export const Header: React.FC = () => {
           <span className="text-[11px] font-black text-slate-700 bg-slate-100 border border-slate-200/80 px-2.5 py-1.5 rounded-xl hidden lg:inline-block">
             {formattedDate}
           </span>
+
+          {/* Quick Font & Size Control */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(15);
+              setIsFontModalOpen(true);
+            }}
+            className="w-9 h-9 bg-slate-100 hover:bg-slate-200/80 text-slate-700 rounded-xl border border-slate-200/80 flex items-center justify-center transition-all cursor-pointer active:scale-95"
+            title="تغيير نوع وحجم الخط"
+          >
+            <Type className="w-4 h-4 text-emerald-700" />
+          </button>
 
           {/* PWA Install / Standalone Open Button */}
           <PWAInstallButton variant="compact" />
@@ -157,6 +174,35 @@ export const Header: React.FC = () => {
         </div>
       </div>
     </header>
+
+    {isFontModalOpen && (
+      <div
+        className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 font-sans"
+        dir="rtl"
+        onClick={() => setIsFontModalOpen(false)}
+      >
+        <div
+          className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Type className="w-5 h-5 text-emerald-600" />
+              <span>التحكم بنوع وحجم الخط</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setIsFontModalOpen(false)}
+              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <FontControlPanel onClose={() => setIsFontModalOpen(false)} />
+        </div>
+      </div>
+    )}
+    </>
   );
 };
 

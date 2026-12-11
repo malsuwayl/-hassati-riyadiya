@@ -16,6 +16,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { ActiveAlertBanner } from './components/ActiveAlertBanner';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { usePeriodNotifier } from './hooks/usePeriodNotifier';
+import { applyFontPreferences, loadFontPreferences } from './utils/fontPreferences';
 import { School } from 'lucide-react';
 
 const MainContent: React.FC = () => {
@@ -34,12 +35,7 @@ const MainContent: React.FC = () => {
   } = useApp();
 
   useEffect(() => {
-    try {
-      const savedScale = localStorage.getItem('pe_font_size') || 'large';
-      document.documentElement.dataset.fontSize = savedScale;
-    } catch {
-      document.documentElement.dataset.fontSize = 'large';
-    }
+    applyFontPreferences(loadFontPreferences());
   }, []);
 
   const {

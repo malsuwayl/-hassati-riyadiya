@@ -41,6 +41,8 @@ import { ImportStudentsModal } from './ImportStudentsModal';
 import { ImportTimetableModal } from './ImportTimetableModal';
 import { ScheduleManagerModal } from './ScheduleManagerModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { IPhoneAlertSetupCard } from './IPhoneAlertSetupCard';
+import { FontControlPanel } from './FontControlPanel';
 import {
   DEFAULT_PERIOD_TIMES,
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -93,15 +95,6 @@ export const SettingsView: React.FC = () => {
     'attendance' | 'grades' | 'measurements' | 'incentives' | 'comprehensive' | 'student_individual' | 'student_attendance_uniform' | 'statistics'
   >('attendance');
   const [isExportingPDF, setIsExportingPDF] = useState(false);
-  const [fontScale, setFontScale] = useState<'normal' | 'large' | 'xlarge'>(() => {
-    try {
-      const saved = localStorage.getItem('pe_font_size');
-      if (saved === 'normal' || saved === 'large' || saved === 'xlarge') return saved;
-    } catch {
-      // ignore
-    }
-    return 'large';
-  });
   const [envStatus, setEnvStatus] = useState<NotificationEnvStatus>(() =>
     getNotificationEnvironmentStatus()
   );
@@ -116,17 +109,6 @@ export const SettingsView: React.FC = () => {
       window.removeEventListener('focus', refreshStatus);
     };
   }, []);
-
-  const handleChangeFontScale = (scale: 'normal' | 'large' | 'xlarge') => {
-    setFontScale(scale);
-    document.documentElement.dataset.fontSize = scale;
-    try {
-      localStorage.setItem('pe_font_size', scale);
-    } catch {
-      // ignore
-    }
-    showToast('تم تحديث حجم ووضوح الخط بنجاح', 'success');
-  };
 
   const daysArabic = [
     { index: 0, name: 'الأحد' },
@@ -180,20 +162,25 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleRequestBrowserPermission = async () => {
-    await unlockAudioAndSpeech();
-    const perm = await requestBrowserNotificationPermission();
-    setEnvStatus(getNotificationEnvironmentStatus());
-    if (perm === 'granted') {
-      showToast('تم تفعيل إشعارات الجهاز بنجاح! 📱', 'success');
-      handleUpdateNotifSettings({ enableBrowserNotifications: true });
-    } else if (perm === 'iframe-blocked') {
-      showToast('المتصفح يمنع الإشعارات داخل نافذة المعاينة؛ افتح التطبيق في متصفح مستقل أو ثبّته.', 'warning');
-    } else if (perm === 'unsupported') {
-      showToast('على الآيفون: ثبّت التطبيق أولاً على الشاشة الرئيسية لتفعيل الإشعارات.', 'warning');
-    } else {
-      showToast('لم يتم منح إذن الإشعارات، يمكنك تفعيلها من إعدادات المتصفح أو استخدام تنبيهات التقويم (.ics).', 'warning');
-    }
+  const handleRequestBrowserPermission = () => {
+    // CRITICAL for iOS Safari 16.4+: call requestPermission synchronously first before any await
+    const permPromise = requestBrowserNotificationPermission();
+    void unlockAudioAndSpeech();
+    void permPromise.then((perm) => {
+      setEnvStatus(getNotificationEnvironmentStatus());
+      if (perm === 'granted') {
+        showToast('تم تفعيل إشعارات الجهاز بنجاح! 📱', 'success');
+        handleUpdateNotifSettings({ enableBrowserNotifications: true });
+      } else if (perm === 'ios-needs-homescreen') {
+        showToast('على الآيفون: اضغط مشاركة ← إضافة إلى الشاشة الرئيسية، ثم افتح التطبيق من أيقونته لتفعيل الإشعارات.', 'warning');
+      } else if (perm === 'iframe-blocked') {
+        showToast('المتصفح يمنع الإشعارات داخل نافذة المعاينة؛ افتح التطبيق في متصفح مستقل أو ثبّته.', 'warning');
+      } else if (perm === 'unsupported') {
+        showToast('إشعارات المتصفح غير مدعومة هنا؛ استخدم خيار تصدير منبهات تقويم الجوال.', 'warning');
+      } else {
+        showToast('لم يتم منح إذن الإشعارات، يمكنك تفعيلها من إعدادات المتصفح أو استخدام تنبيهات التقويم (.ics).', 'warning');
+      }
+    });
   };
 
   const handleExportICS = () => {
@@ -484,35 +471,6 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
-        <div className="pt-2 border-t border-zinc-100 space-y-2">
-          <label className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
-            <Type className="w-4 h-4 text-emerald-600" />
-            <span>حجم ووضوح الخط في التطبيق</span>
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { id: 'normal', label: 'متوسط' },
-                { id: 'large', label: 'كبير (واضح)' },
-                { id: 'xlarge', label: 'كبير جداً' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleChangeFontScale(opt.id)}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                  fontScale === opt.id
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                    : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <button
           type="submit"
           className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-black shadow-xs cursor-pointer flex items-center gap-1.5"
@@ -521,6 +479,15 @@ export const SettingsView: React.FC = () => {
           <span>حفظ التغييرات</span>
         </button>
       </form>
+
+      {/* Font Family & Size Control Card */}
+      <div className="bg-white rounded-2xl p-5 border border-zinc-200/80 shadow-xs space-y-4">
+        <h2 className="text-sm font-black text-zinc-900 border-b border-zinc-100 pb-2 flex items-center gap-2">
+          <Type className="w-4 h-4 text-emerald-600" />
+          <span>نوع وحجم الخط في التطبيق</span>
+        </h2>
+        <FontControlPanel />
+      </div>
 
       {/* Class Management */}
       <div className="bg-white rounded-2xl p-5 border border-zinc-200/80 shadow-xs space-y-4">
@@ -640,6 +607,8 @@ export const SettingsView: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {envStatus.isIOS && <IPhoneAlertSetupCard />}
 
         {/* Notification Options Switches */}
         <div className="space-y-3">

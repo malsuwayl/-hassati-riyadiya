@@ -19,6 +19,102 @@ async function startServer() {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
+  // Inline iCalendar (.ics) endpoint so iPhone Safari / PWA opens Apple Calendar directly
+  app.get('/api/calendar.ics', (req, res) => {
+    try {
+      const encoded = typeof req.query.d === 'string' ? req.query.d : '';
+      if (!encoded) {
+        return res.status(400).send('Missing schedule data');
+      }
+
+      const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+      const jsonStr = Buffer.from(base64, 'base64').toString('utf8');
+      const payload = JSON.parse(jsonStr) as {
+        n?: string;
+        pre?: number;
+        ev?: Array<{ d: number; p: number; c: string; s: string; e: string }>;
+      };
+
+      const ICS_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+      const pad2 = (n: number) => String(n).padStart(2, '0');
+      const escapeText = (v: string) =>
+        String(v || '')
+          .replace(/\\/g, '\\\\')
+          .replace(/;/g, '\\;')
+          .replace(/,/g, '\\,')
+          .replace(/\n/g, '\\n');
+
+      const now = new Date();
+      const stamp =
+        now.getUTCFullYear() +
+        pad2(now.getUTCMonth() + 1) +
+        pad2(now.getUTCDate()) +
+        'T' +
+        pad2(now.getUTCHours()) +
+        pad2(now.getUTCMinutes()) +
+        pad2(now.getUTCSeconds()) +
+        'Z';
+
+      const safePre = Math.max(1, Number(payload.pre) || 5);
+      const schoolName = payload.n || 'حصتي الرياضية';
+      const events = Array.isArray(payload.ev) ? payload.ev : [];
+
+      const lines: string[] = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Hissati PE//iPhone Calendar Alarms//AR',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        `X-WR-CALNAME:${escapeText(`جدول حصص ${schoolName}`)}`,
+      ];
+
+      events.forEach((ev, idx) => {
+        const dayIdx = Number(ev.d) || 0;
+        const dayCode = ICS_DAYS[dayIdx] || 'SU';
+        const firstDate = new Date();
+        firstDate.setHours(0, 0, 0, 0);
+        const diff = (dayIdx - firstDate.getDay() + 7) % 7;
+        firstDate.setDate(firstDate.getDate() + diff);
+
+        const formatTime = (t: string) => {
+          const [h, m] = (t || '07:00').split(':').map((x) => parseInt(x, 10) || 0);
+          return `${firstDate.getFullYear()}${pad2(firstDate.getMonth() + 1)}${pad2(firstDate.getDate())}T${pad2(h)}${pad2(m)}00`;
+        };
+
+        const summary = `حصة ${ev.p}: ${ev.c}`;
+        const desc = `موعد حصة التربية البدنية - ${ev.c} (الحصة ${ev.p})`;
+
+        lines.push('BEGIN:VEVENT');
+        lines.push(`UID:hissati-ios-${dayIdx}-${ev.p}-${idx}@hissati.app`);
+        lines.push(`DTSTAMP:${stamp}`);
+        lines.push(`DTSTART:${formatTime(ev.s)}`);
+        lines.push(`DTEND:${formatTime(ev.e)}`);
+        lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${dayCode}`);
+        lines.push(`SUMMARY:${escapeText(summary)}`);
+        lines.push(`DESCRIPTION:${escapeText(desc)}`);
+        lines.push('BEGIN:VALARM');
+        lines.push('ACTION:DISPLAY');
+        lines.push(`DESCRIPTION:${escapeText(`تستعد لحصة ${ev.c} بعد ${safePre} دقائق`)}`);
+        lines.push(`TRIGGER:-PT${safePre}M`);
+        lines.push('END:VALARM');
+        lines.push('BEGIN:VALARM');
+        lines.push('ACTION:DISPLAY');
+        lines.push(`DESCRIPTION:${escapeText(`حان الآن موعد حصة ${ev.c}`)}`);
+        lines.push('TRIGGER:PT0M');
+        lines.push('END:VALARM');
+        lines.push('END:VEVENT');
+      });
+
+      lines.push('END:VCALENDAR');
+
+      res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+      res.setHeader('Content-Disposition', 'inline; filename="hissati-alarms.ics"');
+      return res.send(lines.join('\r\n'));
+    } catch {
+      return res.status(400).send('Invalid schedule payload');
+    }
+  });
+
   // Extract timetable from image endpoint
   app.post('/api/gemini/extract-timetable', async (req, res) => {
     try {

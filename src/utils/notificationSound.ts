@@ -12,6 +12,9 @@ export interface NotificationEnvStatus {
 }
 
 let audioCtx: AudioContext | null = null;
+let htmlAudioUnlocked = false;
+let bellAudioEl: HTMLAudioElement | null = null;
+const cachedWavUrls: Partial<Record<'start' | 'end' | 'pre', string>> = {};
 const audioListeners = new Set<(state: AudioUnlockState) => void>();
 
 function notifyAudioListeners() {
@@ -25,9 +28,119 @@ function notifyAudioListeners() {
   });
 }
 
+function enableIOSPlaybackAudioSession() {
+  try {
+    const nav = navigator as unknown as { audioSession?: { type: string } };
+    if (nav.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // ignore on browsers without AudioSession API
+  }
+}
+
+/**
+ * Generates a crisp, pleasant PCM WAV chime Data URL so HTML5 <audio> works
+ * reliably on iOS Safari & iPhone Home Screen PWAs alongside Web Audio API.
+ */
+function getChimeWavDataUrl(type: 'start' | 'end' | 'pre'): string {
+  const existing = cachedWavUrls[type];
+  if (existing) return existing;
+
+  const sampleRate = 22050;
+  const notes =
+    type === 'pre'
+      ? [659.25, 880]
+      : type === 'start'
+      ? [523.25, 659.25, 783.99, 1046.5]
+      : [1046.5, 783.99, 659.25, 523.25];
+  const noteGap = 0.2;
+  const noteDecay = 0.7;
+  const totalSec = (notes.length - 1) * noteGap + noteDecay + 0.1;
+  const numSamples = Math.floor(sampleRate * totalSec);
+
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    let sample = 0;
+    for (let n = 0; n < notes.length; n++) {
+      const start = n * noteGap;
+      if (t >= start) {
+        const localT = t - start;
+        const env = Math.exp(-localT * 4.5) * Math.min(1, localT / 0.015);
+        sample += Math.sin(2 * Math.PI * notes[n] * localT) * env * 0.35;
+      }
+    }
+    const clamped = Math.max(-1, Math.min(1, sample));
+    view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const url = `data:audio/wav;base64,${btoa(binary)}`;
+  cachedWavUrls[type] = url;
+  return url;
+}
+
+function getSilentWavDataUrl(): string {
+  // 0.05s silent PCM WAV for iOS <audio> unlock
+  const sampleRate = 8000;
+  const numSamples = 400;
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return `data:audio/wav;base64,${btoa(binary)}`;
+}
+
 export function getAudioState(): AudioUnlockState {
   if (typeof window === 'undefined') return 'unsupported';
-  const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (htmlAudioUnlocked) return 'running';
+  const AudioContextClass =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioContextClass) return 'unsupported';
   if (!audioCtx) return 'uninitialized';
   return audioCtx.state === 'running' ? 'running' : 'suspended';
@@ -42,6 +155,8 @@ export function subscribeAudioStatus(cb: (state: AudioUnlockState) => void): () 
 
 async function ensureAudioContext(): Promise<AudioContext | null> {
   if (typeof window === 'undefined') return null;
+  enableIOSPlaybackAudioSession();
+
   const AudioContextClass =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -68,9 +183,28 @@ async function ensureAudioContext(): Promise<AudioContext | null> {
 
 export async function unlockAudioAndSpeech(): Promise<boolean> {
   try {
+    enableIOSPlaybackAudioSession();
+
+    if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+      if (!bellAudioEl) {
+        bellAudioEl = new Audio();
+        bellAudioEl.preload = 'auto';
+      }
+      if (!htmlAudioUnlocked) {
+        bellAudioEl.src = getSilentWavDataUrl();
+        try {
+          await bellAudioEl.play();
+          bellAudioEl.pause();
+          bellAudioEl.currentTime = 0;
+          htmlAudioUnlocked = true;
+        } catch {
+          // Ignore if not triggered inside user gesture
+        }
+      }
+    }
+
     const ctx = await ensureAudioContext();
     if (ctx && ctx.state === 'running') {
-      // Play a 1-sample silent buffer so iOS Safari permanently unlocks audio output
       const buffer = ctx.createBuffer(1, 1, 22050);
       const source = ctx.createBufferSource();
       source.buffer = buffer;
@@ -83,7 +217,7 @@ export async function unlockAudioAndSpeech(): Promise<boolean> {
     }
 
     notifyAudioListeners();
-    return ctx?.state === 'running';
+    return htmlAudioUnlocked || ctx?.state === 'running';
   } catch {
     return false;
   }
@@ -146,7 +280,7 @@ export function getNotificationEnvironmentStatus(): NotificationEnvStatus {
     (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
   const ua = window.navigator.userAgent.toLowerCase();
-  const isIOS = /iphone|ipad|ipod/.test(ua);
+  const isIOS = /iphone|ipad|ipod/.test(ua) || (ua.includes('mac') && 'ontouchend' in document);
   const isAndroid = /android/.test(ua);
 
   const notificationSupported = 'Notification' in window;
@@ -172,6 +306,32 @@ export function getNotificationEnvironmentStatus(): NotificationEnvStatus {
 export async function playSchoolBellSound(
   type: 'start' | 'end' | 'pre' = 'start'
 ): Promise<boolean> {
+  enableIOSPlaybackAudioSession();
+
+  let playedViaHtmlAudio = false;
+
+  // 1. Try HTML5 <audio> with pre-synthesized WAV chime (most reliable on iOS Safari & PWA)
+  if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+    try {
+      if (!bellAudioEl) {
+        bellAudioEl = new Audio();
+      }
+      bellAudioEl.src = getChimeWavDataUrl(type);
+      bellAudioEl.volume = 1.0;
+      await bellAudioEl.play();
+      playedViaHtmlAudio = true;
+      htmlAudioUnlocked = true;
+      notifyAudioListeners();
+    } catch {
+      // Will fallback to Web Audio API below
+    }
+  }
+
+  if (playedViaHtmlAudio) {
+    return true;
+  }
+
+  // 2. Web Audio API synthesis fallback
   try {
     const ctx = await ensureAudioContext();
     if (!ctx || ctx.state !== 'running') {
@@ -253,12 +413,14 @@ export function speakArabicAnnouncement(text: string) {
   }
 }
 
+/**
+ * IMPORTANT for iOS Safari 16.4+: Notification.requestPermission() MUST be invoked
+ * synchronously inside a user tap handler without any preceding `await`.
+ */
 export async function requestBrowserNotificationPermission(): Promise<
-  NotificationPermission | 'unsupported' | 'iframe-blocked'
+  NotificationPermission | 'unsupported' | 'iframe-blocked' | 'ios-needs-homescreen'
 > {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    return 'unsupported';
-  }
+  if (typeof window === 'undefined') return 'unsupported';
 
   let isIframe = false;
   try {
@@ -267,11 +429,24 @@ export async function requestBrowserNotificationPermission(): Promise<
     isIframe = true;
   }
 
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isIOS = /iphone|ipad|ipod/.test(ua) || (ua.includes('mac') && 'ontouchend' in document);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+  if (!('Notification' in window)) {
+    if (isIframe) return 'iframe-blocked';
+    if (isIOS && !isStandalone) return 'ios-needs-homescreen';
+    return 'unsupported';
+  }
+
   if (Notification.permission === 'granted') {
     return 'granted';
   }
 
   try {
+    // Synchronous call right inside user gesture (critical for iOS WebKit)
     const perm = await Notification.requestPermission();
     if (perm === 'default' && isIframe) {
       return 'iframe-blocked';
@@ -312,7 +487,6 @@ export async function sendBrowserNotification(title: string, body: string): Prom
     vibrate: [200, 100, 200],
   };
 
-  // ServiceWorkerRegistration.showNotification works across Android Chrome, PWAs, and Desktop
   try {
     const swReg = await getReadyServiceWorkerRegistration();
     if (swReg && typeof swReg.showNotification === 'function') {
