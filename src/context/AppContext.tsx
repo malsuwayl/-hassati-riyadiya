@@ -146,6 +146,17 @@ interface AppContextType {
   updateAssessmentItem: (id: string, name: string, maxScore: number, weight?: number) => void;
   deleteAssessmentItem: (id: string) => void;
   setStudentGradeScore: (studentId: string, assessmentId: string, score: number | undefined) => void;
+  importGradesBatch: (
+    updates: Array<{ studentId: string; assessmentId: string; score: number }>,
+    newAssessments?: Array<{ tempId: string; name: string; maxScore: number }>,
+    newStudents?: Array<{
+      tempId: string;
+      name: string;
+      nationalId?: string;
+      classId?: string;
+      className?: string;
+    }>
+  ) => void;
 
   // Measurements actions
   measurementItems: MeasurementItem[];
@@ -1225,6 +1236,104 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const importGradesBatch = (
+    updates: Array<{ studentId: string; assessmentId: string; score: number }>,
+    newAssessments: Array<{ tempId: string; name: string; maxScore: number }> = [],
+    newStudents: Array<{
+      tempId: string;
+      name: string;
+      nationalId?: string;
+      classId?: string;
+      className?: string;
+    }> = []
+  ) => {
+    const baseTime = Date.now();
+
+    // 1. Resolve / create any missing classes & students first
+    const tempToRealStudentId = new Map<string, string>();
+    if (newStudents.length > 0) {
+      const classIdByName = new Map<string, string>();
+      classes.forEach((c) => classIdByName.set(c.name.trim().toLowerCase(), c.id));
+
+      const classesToCreate: ClassItem[] = [];
+      const studentsToCreate: Student[] = [];
+
+      newStudents.forEach((ns, idx) => {
+        let resolvedClassId = ns.classId || '';
+        if (!resolvedClassId && ns.className && ns.className.trim()) {
+          const cleanClsName = ns.className.trim();
+          const key = cleanClsName.toLowerCase();
+          if (classIdByName.has(key)) {
+            resolvedClassId = classIdByName.get(key)!;
+          } else {
+            const newClsId = `cls-grd-${baseTime}-${idx}`;
+            classIdByName.set(key, newClsId);
+            classesToCreate.push({ id: newClsId, name: cleanClsName });
+            resolvedClassId = newClsId;
+          }
+        }
+        if (!resolvedClassId) {
+          resolvedClassId = selectedClassId || classes[0]?.id || '';
+        }
+
+        const realStudentId = `st-grd-${baseTime}-${idx}-${Math.random().toString(36).substring(2, 5)}`;
+        tempToRealStudentId.set(ns.tempId, realStudentId);
+        studentsToCreate.push({
+          id: realStudentId,
+          name: ns.name.trim(),
+          nationalId: ns.nationalId?.trim() || undefined,
+          classId: resolvedClassId,
+        });
+      });
+
+      if (classesToCreate.length > 0) {
+        setClasses((prev) => [...prev, ...classesToCreate]);
+      }
+      if (studentsToCreate.length > 0) {
+        setStudents((prev) => [...prev, ...studentsToCreate]);
+      }
+    }
+
+    // 2. Create any new assessment columns
+    const tempToRealAssId = new Map<string, string>();
+    const createdItems: AssessmentItem[] = [];
+
+    newAssessments.forEach((na, idx) => {
+      const realId = `ass-${baseTime}-${idx}`;
+      tempToRealAssId.set(na.tempId, realId);
+      createdItems.push({
+        id: realId,
+        name: na.name.trim(),
+        maxScore: na.maxScore,
+        weight: 1,
+        order: assessments.length + idx + 1,
+      });
+    });
+
+    if (createdItems.length > 0) {
+      setAssessments((prev) => [...prev, ...createdItems]);
+    }
+
+    // 3. Apply all grade updates atomically
+    setGrades((prev) => {
+      const next = { ...prev };
+      updates.forEach(({ studentId, assessmentId, score }) => {
+        if (!Number.isFinite(score)) return;
+        const resolvedStudentId = tempToRealStudentId.get(studentId) || studentId;
+        const resolvedAssId = tempToRealAssId.get(assessmentId) || assessmentId;
+        next[resolvedStudentId] = {
+          ...(next[resolvedStudentId] || {}),
+          [resolvedAssId]: score,
+        };
+      });
+      return next;
+    });
+
+    const addedStudentsMsg =
+      newStudents.length > 0 ? ` وإضافة ${newStudents.length} طالب` : '';
+    showToast(`تم وضع ${updates.length} درجة في خانة الدرجات${addedStudentsMsg} بنجاح 📊`, 'success');
+  };
+
   // Measurement Items Actions
   const addMeasurementItem = (itemData: Omit<MeasurementItem, 'id'>) => {
     const newItem: MeasurementItem = {
@@ -1486,6 +1595,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateAssessmentItem,
         deleteAssessmentItem,
         setStudentGradeScore,
+        importGradesBatch,
 
         measurementItems,
         measurementValues,

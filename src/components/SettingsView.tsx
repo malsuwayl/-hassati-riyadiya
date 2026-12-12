@@ -38,6 +38,7 @@ import {
   Type,
 } from 'lucide-react';
 import { ImportStudentsModal } from './ImportStudentsModal';
+import { ImportGradesModal } from './ImportGradesModal';
 import { ImportTimetableModal } from './ImportTimetableModal';
 import { ScheduleManagerModal } from './ScheduleManagerModal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -87,6 +88,7 @@ export const SettingsView: React.FC = () => {
   const [teacherNameInput, setTeacherNameInput] = useState(settings.teacherName);
   const [newClassName, setNewClassName] = useState('');
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isImportGradesModalOpen, setIsImportGradesModalOpen] = useState(false);
   const [isImportTimetableModalOpen, setIsImportTimetableModalOpen] = useState(false);
   const [isScheduleManagerOpen, setIsScheduleManagerOpen] = useState(false);
   const [selectedPDFClassId, setSelectedPDFClassId] = useState<string>(classes[0]?.id || '');
@@ -952,6 +954,15 @@ export const SettingsView: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setIsImportGradesModalOpen(true)}
+            className="p-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer transition-colors shadow-2xs"
+          >
+            <Upload className="w-5 h-5" />
+            <span>استيراد درجات الطلاب (Excel / CSV)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportExcelAll}
             className="p-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-emerald-900 text-xs font-black flex items-center gap-2 cursor-pointer transition-colors"
           >
@@ -985,6 +996,13 @@ export const SettingsView: React.FC = () => {
       <ImportStudentsModal
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
+        defaultClassId={selectedPDFClassId || classes[0]?.id}
+      />
+
+      {/* Import Grades Modal */}
+      <ImportGradesModal
+        isOpen={isImportGradesModalOpen}
+        onClose={() => setIsImportGradesModalOpen(false)}
         defaultClassId={selectedPDFClassId || classes[0]?.id}
       />
 

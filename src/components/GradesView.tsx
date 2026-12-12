@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Plus, Trash2, FileText } from 'lucide-react';
+import { Plus, Trash2, FileText, Upload } from 'lucide-react';
 import { generateGradesPDFReport } from '../utils/pdfExport';
+import { ImportGradesModal } from './ImportGradesModal';
 
 export const GradesView: React.FC = () => {
   const {
@@ -24,6 +25,7 @@ export const GradesView: React.FC = () => {
   const [newAssName, setNewAssName] = useState('');
   const [newAssMax, setNewAssMax] = useState('10');
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   const activeClass = classes.find((c) => c.id === selectedClassId) || classes[0];
   const classStudents = students.filter((s) => s.classId === selectedClassId);
@@ -87,7 +89,19 @@ export const GradesView: React.FC = () => {
           </select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(20);
+              setIsImportModalOpen(true);
+            }}
+            className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>استيراد من ملف</span>
+          </button>
+
           <button
             type="button"
             onClick={handleExportGradesPDF}
@@ -260,6 +274,12 @@ export const GradesView: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      <ImportGradesModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        defaultClassId={selectedClassId}
+      />
     </div>
   );
 };
